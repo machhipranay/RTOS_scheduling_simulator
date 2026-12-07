@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RTOS Scheduling Simulator &amp; Comparative Analyzer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HEADER -->
+    <header class="app-header">
+      <div class="header-main">
+        <div class="brand-badge">OS Scheduling Lab</div>
+        <h1>RTOS Scheduling Simulator &amp; Comparative Analyzer</h1>
+        <p class="subtitle">
+          Step-by-step single-CPU periodic task simulation comparing
+          <span class="tag tag-rm">Rate Monotonic (RM)</span>,
+          <span class="tag tag-edf">Earliest Deadline First (EDF)</span>, and
+          <span class="tag tag-mts">Maximum Throughput Scheduling (MTS)</span>.
+        </p>
+      </div>
+      <div class="header-metrics">
+        <div class="header-pill">
+          <span class="pill-label">Hyperperiod (H)</span>
+          <span class="pill-value" id="hdr-hyperperiod">&mdash;</span>
+        </div>
+        <div class="header-pill">
+          <span class="pill-label">Jobs Released</span>
+          <span class="pill-value" id="hdr-jobs">&mdash;</span>
+        </div>
+        <div class="header-pill">
+          <span class="pill-label">Task Utilization</span>
+          <span class="pill-value" id="hdr-util">&mdash;</span>
+        </div>
+        <div class="header-pill">
+          <span class="pill-label">Status</span>
+          <span class="pill-value status-badge status-ready" id="hdr-status">Ready</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- WIZARD STEPPER -->
+    <nav class="stepper" aria-label="Simulation Workflow Steps">
+      <button type="button" class="step-item is-active" data-step-target="1">
+        <span class="step-num">1</span>
+        <span class="step-text">
+          <strong>Task Setup</strong>
+          <small>Manual or random tasks</small>
+        </span>
+      </button>
+      <div class="step-connector"></div>
+      <button type="button" class="step-item" data-step-target="2">
+        <span class="step-num">2</span>
+        <span class="step-text">
+          <strong>Timeline &amp; Animation</strong>
+          <small>RM, EDF &amp; MTS lanes</small>
+        </span>
+      </button>
+      <div class="step-connector"></div>
+      <button type="button" class="step-item" data-step-target="3">
+        <span class="step-num">3</span>
+        <span class="step-text">
+          <strong>Analysis &amp; Comparison</strong>
+          <small>Stats, misses &amp; charts</small>
+        </span>
+      </button>
+      <div class="step-connector"></div>
+      <button type="button" class="step-item" data-step-target="4">
+        <span class="step-num">4</span>
+        <span class="step-text">
+          <strong>Benchmarking</strong>
+          <small>Multi-set evaluation</small>
+        </span>
+      </button>
+    </nav>
+
+    <!-- ERROR / NOTICE BANNER -->
+    <div id="global-alert" class="alert hidden" role="alert"></div>
+
+    <!-- ========================================================= -->
+    <!-- STEP 1: TASK CONFIGURATION (MANUAL OR RANDOM)             -->
+    <!-- ========================================================= -->
+    <div class="wizard-step" data-step="1">
+      <section class="panel" id="section-tasks">
+        <div class="panel-header">
+          <div>
+            <h2>Step 1: Task Configuration</h2>
+            <p class="panel-desc">Choose how to build your periodic task set T<sub>i</sub> = (C<sub>i</sub>, P<sub>i</sub>, D<sub>i</sub>), then proceed to visualization.</p>
+          </div>
+          <div class="preset-bar">
+            <span class="preset-label">Presets:</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-preset="course">Course Example</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-preset="overload">Overloaded (MTS Advantage)</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-preset="decimal">Decimal Times</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-preset="edf_vs_rm">EDF vs RM</button>
+          </div>
+        </div>
+
+        <div class="step1-layout">
+          <!-- Left: Mode Tabs (Manual vs Random) -->
+          <div class="subcard">
+            <div class="mode-tabs" role="tablist">
+              <button type="button" class="mode-tab is-active" data-input-mode="manual" role="tab" aria-selected="true">
+                Add / Edit Manually
+              </button>
+              <button type="button" class="mode-tab" data-input-mode="random" role="tab" aria-selected="false">
+                Generate Random Task Set
+              </button>
+            </div>
+
+            <!-- Manual Form -->
+            <div id="mode-panel-manual">
+              <h3 id="task-form-title">Add Task Manually</h3>
+              <form id="task-form" class="form-grid" novalidate>
+                <input type="hidden" id="edit-task-id" value="" />
+                <div class="field">
+                  <label for="input-exec">Execution Time (C<sub>i</sub>)</label>
+                  <input type="number" id="input-exec" step="any" min="0.0001" placeholder="e.g. 2" required />
+                </div>
+                <div class="field">
+                  <label for="input-period">Period (P<sub>i</sub>)</label>
+                  <input type="number" id="input-period" step="any" min="0.0001" placeholder="e.g. 6" required />
+                </div>
+                <div class="field">
+                  <label for="input-deadline">Deadline (D<sub>i</sub>, optional)</label>
+                  <input type="number" id="input-deadline" step="any" min="0.0001" placeholder="Defaults to P" />
+                </div>
+                <div class="field">
+                  <label for="input-precision">Time Precision</label>
+                  <select id="input-precision">
+                    <option value="auto" selected>Auto (exact)</option>
+                    <option value="1">1 (integer)</option>
+                    <option value="0.1">0.1</option>
+                    <option value="0.01">0.01</option>
+                    <option value="0.001">0.001</option>
+                  </select>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="btn-save-task">Add Task</button>
+                  <button type="button" class="btn btn-ghost hidden" id="btn-cancel-edit">Cancel Edit</button>
+                </div>
+              </form>
+              <p class="helper-note">Leave deadline blank to automatically set D<sub>i</sub> = P<sub>i</sub>. Deadlines greater than periods are supported.</p>
+            </div>
+
+            <!-- Random Generator Form -->
+            <div id="mode-panel-random" class="hidden">
+              <h3>Random Task Generator</h3>
+              <form id="random-form" class="form-grid" novalidate>
+                <div class="field">
+                  <label for="rand-num-tasks">Number of Tasks</label>
+                  <input type="number" id="rand-num-tasks" min="1" max="25" value="4" required />
+                </div>
+                <div class="field">
+                  <label for="rand-util">Target CPU Utilization</label>
+                  <input type="number" id="rand-util" step="0.05" min="0.05" value="1.10" required />
+                </div>
+                <div class="field">
+                  <label for="rand-min-exec">Min Exec Time</label>
+                  <input type="number" id="rand-min-exec" step="any" min="0.1" value="1" required />
+                </div>
+                <div class="field">
+                  <label for="rand-max-exec">Max Exec Time</label>
+                  <input type="number" id="rand-max-exec" step="any" min="0.1" value="4" required />
+                </div>
+                <div class="field">
+                  <label for="rand-min-period">Min Period</label>
+                  <input type="number" id="rand-min-period" step="any" min="0.1" value="4" required />
+                </div>
+                <div class="field">
+                  <label for="rand-max-period">Max Period</label>
+                  <input type="number" id="rand-max-period" step="any" min="0.1" value="12" required />
+                </div>
+                <div class="field">
+                  <label for="rand-deadline-mode">Deadline Mode</label>
+                  <select id="rand-deadline-mode">
+                    <option value="implicit">Implicit (D = P)</option>
+                    <option value="constrained" selected>Constrained (D &le; P)</option>
+                    <option value="arbitrary">Arbitrary Positive (D &gt; 0)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rand-seed">Random Seed (optional)</label>
+                  <input type="text" id="rand-seed" placeholder="e.g. 42 (blank = random)" />
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-secondary" id="btn-generate-random">Generate Task Set</button>
+                  <button type="button" class="btn btn-ghost" id="btn-regenerate-random">Regenerate</button>
+                </div>
+              </form>
+              <p class="helper-note" id="random-meta">Tip: Target utilization &gt; 1.0 tests overload behavior where MTS drops jobs to maximize throughput.</p>
+            </div>
+          </div>
+
+          <!-- Right: Current Task Set Table -->
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>Current Task Set</h3>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-clear-tasks">Clear All</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="task-table">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th class="num">Exec (C<sub>i</sub>)</th>
+                    <th class="num">Period (P<sub>i</sub>)</th>
+                    <th class="num">Deadline (D<sub>i</sub>)</th>
+                    <th class="num">Util (C<sub>i</sub>/P<sub>i</sub>)</th>
+                    <th class="actions-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="task-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-footer">
+          <div class="step-footer-info" id="step1-summary">Configure tasks above, then run simulation to visualize timelines.</div>
+          <div class="step-footer-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btn-step1-next">
+              Run Simulation &amp; Next: Timeline &rarr;
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- STEP 2: SIMULATION CONTROLS & TIMELINE VISUALIZATION      -->
+    <!-- ========================================================= -->
+    <div class="wizard-step hidden" data-step="2">
+      <section class="panel" id="section-controls">
+        <div class="panel-header">
+          <div>
+            <h2>Step 2: Simulation &amp; Timeline Visualization</h2>
+            <p class="panel-desc">Compare RM, EDF, and MTS on a shared time axis [0, H). Missed deadlines are labeled directly on the timeline.</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-go-step="1">&larr; Modify Tasks</button>
+        </div>
+
+        <div class="controls-bar">
+          <div class="control-buttons">
+            <button type="button" class="btn btn-primary" id="btn-run-sim">Run Simulation</button>
+            <button type="button" class="btn btn-secondary" id="btn-start-anim">Start Animation</button>
+            <button type="button" class="btn btn-ghost" id="btn-pause-anim" disabled>Pause</button>
+            <button type="button" class="btn btn-ghost" id="btn-resume-anim" disabled>Resume</button>
+            <button type="button" class="btn btn-ghost" id="btn-reset-anim" disabled>Reset</button>
+          </div>
+
+          <div class="speed-control">
+            <label for="anim-speed">Speed:</label>
+            <select id="anim-speed">
+              <option value="0.25">0.25x</option>
+              <option value="0.5">0.5x</option>
+              <option value="1" selected>1x</option>
+              <option value="2">2x</option>
+              <option value="4">4x</option>
+              <option value="8">8x</option>
+            </select>
+          </div>
+
+          <div class="live-clock">
+            <span class="clock-label">Current Time:</span>
+            <span class="clock-value" id="anim-time-display">0 / 0</span>
+          </div>
+        </div>
+
+        <div class="live-state-strip" id="live-state-strip">
+          <div class="live-chip">
+            <span class="dot dot-rm"></span>
+            <strong>RM:</strong> <span id="live-rm">IDLE</span>
+          </div>
+          <div class="live-chip">
+            <span class="dot dot-edf"></span>
+            <strong>EDF:</strong> <span id="live-edf">IDLE</span>
+          </div>
+          <div class="live-chip">
+            <span class="dot dot-mts"></span>
+            <strong>MTS:</strong> <span id="live-mts">IDLE</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="section-timeline">
+        <div class="panel-header">
+          <div>
+            <h3>Scheduling Lanes</h3>
+            <p class="panel-desc">Hover any block for full job metadata. Red miss markers indicate exact deadline-miss instants and missed jobs.</p>
+          </div>
+          <div class="timeline-tools">
+            <label for="timeline-zoom">Zoom:</label>
+            <input type="range" id="timeline-zoom" min="16" max="140" value="48" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-fit-timeline">Fit Width</button>
+          </div>
+        </div>
+
+        <div class="timeline-wrapper">
+          <div class="timeline-labels">
+            <div class="axis-corner">Time</div>
+            <div class="lane-label lane-label-rm">RM</div>
+            <div class="lane-label lane-label-edf">EDF</div>
+            <div class="lane-label lane-label-mts">MTS</div>
+          </div>
+          <div class="timeline-scroll" id="timeline-scroll">
+            <div class="timeline-canvas" id="timeline-canvas">
+              <div class="time-axis" id="time-axis"></div>
+              <div class="lane-track" id="lane-rm"></div>
+              <div class="lane-track" id="lane-edf"></div>
+              <div class="lane-track" id="lane-mts"></div>
+              <div class="time-cursor hidden" id="time-cursor">
+                <div class="cursor-head" id="cursor-head">0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="timeline-legend">
+          <span><i class="swatch swatch-rm"></i> RM Execution</span>
+          <span><i class="swatch swatch-edf"></i> EDF Execution</span>
+          <span><i class="swatch swatch-mts"></i> MTS Execution</span>
+          <span><i class="swatch swatch-miss"></i> Missed Deadline Marker / Block</span>
+          <span><i class="swatch swatch-idle"></i> CPU Idle</span>
+        </div>
+
+        <div class="quick-summary-strip" id="quick-summary-strip"></div>
+
+        <div class="step-footer">
+          <button type="button" class="btn btn-ghost" data-go-step="1">&larr; Back: Edit Tasks</button>
+          <button type="button" class="btn btn-primary" data-go-step="3">Next: Statistics &amp; Comparison &rarr;</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- STEP 3: STATISTICS, MISSED/DROPPED LOGS & COMPARISON      -->
+    <!-- ========================================================= -->
+    <div class="wizard-step hidden" data-step="3">
+      <!-- Statistics Dashboard -->
+      <section class="panel" id="section-stats">
+        <div class="panel-header">
+          <div>
+            <h2>Step 3: Algorithm Statistics &amp; Outcomes</h2>
+            <p class="panel-desc">Job outcomes, CPU usage, preemptions, and throughput (completed jobs / simulation duration).</p>
+          </div>
+          <div id="mts-mode-badge" class="solver-badge hidden"></div>
+        </div>
+        <div class="stats-grid" id="stats-grid">
+          <div class="stat-card stat-rm">
+            <h3>Rate Monotonic (RM)</h3>
+            <div class="stat-rows" id="stats-rm"></div>
+          </div>
+          <div class="stat-card stat-edf">
+            <h3>Earliest Deadline First (EDF)</h3>
+            <div class="stat-rows" id="stats-edf"></div>
+          </div>
+          <div class="stat-card stat-mts">
+            <h3>Maximum Throughput (MTS)</h3>
+            <div class="stat-rows" id="stats-mts"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Missed & Dropped Jobs + Paginated Decision Log -->
+      <section class="panel" id="section-outcomes">
+        <div class="panel-header">
+          <div>
+            <h3>Missed Jobs, Dropped Jobs &amp; MTS Explanations</h3>
+            <p class="panel-desc">Missed deadlines and intentional MTS job drops are tracked separately with pagination for large schedules.</p>
+          </div>
+        </div>
+
+        <div class="outcomes-grid">
+          <div class="subcard">
+            <h3 class="title-rm">RM Missed Jobs</h3>
+            <div class="table-wrap" id="missed-rm-wrap"></div>
+          </div>
+          <div class="subcard">
+            <h3 class="title-edf">EDF Missed Jobs</h3>
+            <div class="table-wrap" id="missed-edf-wrap"></div>
+          </div>
+          <div class="subcard">
+            <h3 class="title-mts">MTS Missed Jobs</h3>
+            <div class="table-wrap" id="missed-mts-wrap"></div>
+          </div>
+          <div class="subcard">
+            <h3 class="title-mts">MTS Intentionally Dropped Jobs</h3>
+            <div class="table-wrap" id="dropped-mts-wrap"></div>
+          </div>
+        </div>
+
+        <div class="subcard decision-log-card">
+          <div class="log-toolbar">
+            <h3>MTS Decision Log (Job Drops &amp; Preemptions)</h3>
+            <div class="log-controls">
+              <div class="filter-group" id="log-filter-group">
+                <button type="button" class="btn btn-sm is-active" data-log-filter="all">All</button>
+                <button type="button" class="btn btn-sm" data-log-filter="drop">Drops</button>
+                <button type="button" class="btn btn-sm" data-log-filter="preemption">Preemptions</button>
+              </div>
+              <label class="page-size-label">
+                Rows:
+                <select id="log-page-size">
+                  <option value="6" selected>6</option>
+                  <option value="12">12</option>
+                  <option value="25">25</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap" id="mts-decision-log-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Final Comparison Summary -->
+      <section class="panel" id="section-comparison">
+        <div class="panel-header">
+          <div>
+            <h3>Final Comparison Summary</h3>
+            <p class="panel-desc">Side-by-side performance comparison and visual charts over the hyperperiod.</p>
+          </div>
+        </div>
+
+        <div class="winner-callout" id="winner-callout">
+          Run a simulation to view the comparative summary.
+        </div>
+
+        <div class="comparison-layout">
+          <div class="subcard">
+            <h3>Comparison Table</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="comparison-table">
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th class="num">RM</th>
+                    <th class="num">EDF</th>
+                    <th class="num">MTS</th>
+                  </tr>
+                </thead>
+                <tbody id="comparison-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="subcard">
+            <h3>Job Outcomes by Algorithm</h3>
+            <div class="chart-box"><canvas id="chart-sim-outcomes"></canvas></div>
+          </div>
+          <div class="subcard">
+            <h3>CPU Utilization &amp; Throughput</h3>
+            <div class="chart-box"><canvas id="chart-sim-perf"></canvas></div>
+          </div>
+        </div>
+
+        <div class="step-footer">
+          <div class="step-footer-actions">
+            <button type="button" class="btn btn-ghost" data-go-step="2">&larr; Back: Timeline</button>
+            <button type="button" class="btn btn-ghost" data-go-step="1">Edit Tasks</button>
+          </div>
+          <button type="button" class="btn btn-primary" data-go-step="4">Next: Randomized Benchmarking &rarr;</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- STEP 4: RANDOMIZED BENCHMARKING                           -->
+    <!-- ========================================================= -->
+    <div class="wizard-step hidden" data-step="4">
+      <section class="panel" id="section-benchmark">
+        <div class="panel-header">
+          <div>
+            <h2>Step 4: Randomized Benchmarking</h2>
+            <p class="panel-desc">Evaluate RM, EDF, and MTS across hundreds of randomly generated task sets.</p>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <form id="benchmark-form" class="bench-form-grid" novalidate>
+            <div class="field">
+              <label for="bench-sets">Number of Task Sets</label>
+              <input type="number" id="bench-sets" min="1" max="1000" value="100" required />
+            </div>
+            <div class="field">
+              <label for="bench-tasks">Tasks per Set</label>
+              <input type="number" id="bench-tasks" min="1" max="20" value="4" required />
+            </div>
+            <div class="field">
+              <label for="bench-min-exec">Min Exec Time</label>
+              <input type="number" id="bench-min-exec" step="any" min="0.1" value="1" required />
+            </div>
+            <div class="field">
+              <label for="bench-max-exec">Max Exec Time</label>
+              <input type="number" id="bench-max-exec" step="any" min="0.1" value="4" required />
+            </div>
+            <div class="field">
+              <label for="bench-min-period">Min Period</label>
+              <input type="number" id="bench-min-period" step="any" min="0.1" value="4" required />
+            </div>
+            <div class="field">
+              <label for="bench-max-period">Max Period</label>
+              <input type="number" id="bench-max-period" step="any" min="0.1" value="12" required />
+            </div>
+            <div class="field">
+              <label for="bench-util">Target Util (Start)</label>
+              <input type="number" id="bench-util" step="0.05" min="0.1" value="0.70" required />
+            </div>
+            <div class="field">
+              <label for="bench-util-max">Target Util End (optional sweep)</label>
+              <input type="number" id="bench-util-max" step="0.05" min="0.1" value="1.40" placeholder="Same as start" />
+            </div>
+            <div class="field">
+              <label for="bench-mode">Deadline Mode</label>
+              <select id="bench-mode">
+                <option value="implicit">Implicit (D = P)</option>
+                <option value="constrained" selected>Constrained (D &le; P)</option>
+                <option value="arbitrary">Arbitrary Positive</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bench-seed">Seed (optional)</label>
+              <input type="text" id="bench-seed" placeholder="e.g. 2026" />
+            </div>
+            <div class="form-actions bench-actions">
+              <button type="submit" class="btn btn-primary" id="btn-start-bench">Run Benchmark</button>
+              <button type="button" class="btn btn-ghost hidden" id="btn-cancel-bench">Cancel</button>
+            </div>
+          </form>
+
+          <div class="bench-progress hidden" id="bench-progress-wrap">
+            <div class="progress-header">
+              <span id="bench-progress-text">Running benchmark: 0 / 100</span>
+              <span id="bench-solver-live">Exact MTS: 0 | Heuristic MTS: 0</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="bench-progress-bar" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="bench-results" class="hidden">
+          <div class="bench-summary-row" id="bench-summary-cards"></div>
+
+          <div class="subcard">
+            <h3>Aggregate Benchmark Statistics</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Algorithm</th>
+                    <th class="num">Avg Completed</th>
+                    <th class="num">Avg Missed</th>
+                    <th class="num">Avg Dropped</th>
+                    <th class="num">Avg Throughput</th>
+                    <th class="num">Avg CPU Util (%)</th>
+                    <th class="num">Avg Preemptions</th>
+                    <th class="num">Task Sets Won</th>
+                  </tr>
+                </thead>
+                <tbody id="bench-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bench-charts-grid">
+            <div class="subcard">
+              <h3>Average Completed Jobs</h3>
+              <div class="chart-box"><canvas id="chart-bench-completed"></canvas></div>
+            </div>
+            <div class="subcard">
+              <h3>Average Throughput (jobs / unit time)</h3>
+              <div class="chart-box"><canvas id="chart-bench-throughput"></canvas></div>
+            </div>
+            <div class="subcard">
+              <h3>Average Missed Jobs</h3>
+              <div class="chart-box"><canvas id="chart-bench-missed"></canvas></div>
+            </div>
+            <div class="subcard">
+              <h3>Algorithm Win Distribution</h3>
+              <div class="chart-box"><canvas id="chart-bench-wins"></canvas></div>
+            </div>
+            <div class="subcard bench-chart-wide">
+              <h3>Completed Jobs vs Target Utilization</h3>
+              <div class="chart-box"><canvas id="chart-bench-util"></canvas></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-footer">
+          <button type="button" class="btn btn-ghost" data-go-step="3">&larr; Back: Analysis &amp; Comparison</button>
+          <button type="button" class="btn btn-ghost" data-go-step="1">Back to Step 1: Task Setup</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- FLOATING TIMELINE TOOLTIP -->
+  <div id="timeline-tooltip" class="timeline-tooltip hidden" role="tooltip"></div>
+
+  <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/animation.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/benchmark.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
